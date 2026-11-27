@@ -17,6 +17,8 @@ const mockSmartPlugs = [
     off_delay_mode: 'time',
     off_delay_minutes: 5,
     off_temp_threshold: 70,
+    off_temp_source: 'nozzle',
+    off_bed_temp_threshold: 35,
     username: null,
     password: null,
     power_alert_enabled: false,
@@ -269,6 +271,11 @@ export const handlers = [
 
   http.get('/api/v1/printers/', () => {
     return HttpResponse.json(mockPrinters);
+  }),
+
+  // Built-in inventory as filament-override choices (#3590); none by default.
+  http.get('/api/v1/printers/inventory-filaments', () => {
+    return HttpResponse.json({ inventory_available: false, filaments: [] });
   }),
 
   http.get('/api/v1/printers/:id', ({ params }) => {

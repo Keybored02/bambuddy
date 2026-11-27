@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, String, func
+from sqlalchemy import DateTime, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
@@ -12,6 +12,9 @@ from backend.app.utils.local_time import utcnow_naive
 if TYPE_CHECKING:
     from backend.app.models.group import Group
     from backend.app.models.user_email_pref import UserEmailPreference
+
+# The system group whose members are admins.
+ADMIN_GROUP_NAME = "Administrators"
 
 
 class User(Base):
@@ -81,6 +84,16 @@ class User(Base):
     orca_cloud_pending_state: Mapped[str | None] = mapped_column(String(32), nullable=True, default=None)
     orca_cloud_pending_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
 
+    # Per-user 3D Filament Profiles connection (#2981). The device flow issues
+    # one token with no expiry and no refresh token, so this is all there is:
+    # the token, the account's email for the settings card, and the device-code
+    # state held between /threedfp/device/start and /threedfp/device/poll.
+    threedfp_token: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
+    threedfp_email: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
+    threedfp_pending_device_code: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
+    threedfp_pending_interval: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    threedfp_pending_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+
     # Relationship to groups through association table
     groups: Mapped[list[Group]] = relationship(
         "Group",
@@ -108,7 +121,17 @@ class User(Base):
         """
         if self.role == "admin":
             return True
-        return any(g.name == "Administrators" for g in self.groups)
+        return any(g.name == ADMIN_GROUP_NAME for g in self.groups)
+
+    def sync_role_to_groups(self) -> None:
+        """Make the legacy ``role`` say what the groups say.
+
+        ``is_admin`` honours either, so a user moved out of Administrators
+        whose role still read "admin" stayed an admin, with nothing in the UI
+        to change it (#3533). Call after every change to ``groups``; needs
+        them loaded.
+        """
+        self.role = "admin" if any(g.name == ADMIN_GROUP_NAME for g in self.groups) else "user"
 
     def get_permissions(self) -> set[str]:
         """Get all permissions from all groups the user belongs to.
